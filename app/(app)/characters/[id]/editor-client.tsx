@@ -42,11 +42,13 @@ import { CharacterSheet } from "@/components/characters/character-sheet";
 import { MechTab, MechView } from "@/components/characters/mech-tab";
 import { EquipmentTab } from "@/components/characters/equipment-tab";
 import { CombatLoadout } from "@/components/characters/combat-loadout";
+import { PersonalStatus } from "@/components/characters/personal-status";
 import {
-  MechDamageBar,
+  CombatBatchBar,
   MechDamageResetWarning,
 } from "@/components/characters/mech-damage-bar";
 import { applyMechDamage } from "./mech-damage-actions";
+import { applyPersonalCombat } from "./personal-combat-actions";
 import { useCharacterRealtime } from "./use-character-realtime";
 import { ConflictDialog } from "@/components/characters/conflict-dialog";
 import { RemoteChangeBanner } from "@/components/characters/remote-change-banner";
@@ -67,15 +69,33 @@ type CharacterSnapshot = {
   personalCombat: PersonalCombat | null;
 };
 
-type DamageDraft = {
-  baseVersion: number;
-  mech: MechData | null;
-  base: MechDamage;
-  value: MechDamage;
-};
+type CombatBatch =
+  | {
+      domain: "mech";
+      baseVersion: number;
+      mech: MechData | null;
+      base: MechDamage;
+      value: MechDamage;
+    }
+  | {
+      domain: "personal";
+      baseVersion: number;
+      base: PersonalCombat;
+      value: PersonalCombat;
+    };
 
-function pendingDamage(draft: DamageDraft): boolean {
-  return !sameMechDamage(draft.base, draft.value);
+function samePersonalCombat(a: PersonalCombat, b: PersonalCombat): boolean {
+  return (
+    a.damage === b.damage &&
+    a.conditions.length === b.conditions.length &&
+    a.conditions.every((label, index) => label === b.conditions[index])
+  );
+}
+
+function hasPendingChanges(batch: CombatBatch): boolean {
+  return batch.domain === "mech"
+    ? !sameMechDamage(batch.base, batch.value)
+    : !samePersonalCombat(batch.base, batch.value);
 }
 
 type TabId = "sheet" | "equipment" | "mech";
@@ -126,10 +146,13 @@ export function CharacterEditor({
   // component; it is re-seeded from the snapshot on every beginEdit.
   const [mechDraft, setMechDraft] = useState<MechData | null>(mech);
   const [isPending, startTransition] = useTransition();
-  const [damageDraft, setDamageDraft] = useState<DamageDraft | null>(null);
-  const [damageError, setDamageError] = useState<string | null>(null);
-  const [damageConflict, setDamageConflict] = useState(false);
-  const [isApplying, startDamageTransition] = useTransition();
+  const [combatBatch, setCombatBatch] = useState<CombatBatch | null>(null);
+  const [combatError, setCombatError] = useState<string | null>(null);
+  const [combatConflict, setCombatConflict] = useState(false);
+  const [isApplying, startCombatTransition] = useTransition();
+  const [conditionInput, setConditionInput] = useState("");
+  const [minimumSnapshotVersion, setMinimumSnapshotVersion] =
+    useState<number | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [remoteVersion, setRemoteVersion] = useState<number | null>(null);
@@ -142,16 +165,43 @@ export function CharacterEditor({
 
   // Acknowledged versions suppress own-save echoes, but never rebase an edit.
   const [knownVersion, setKnownVersion] = useState(version);
-  const damagePending = damageDraft !== null && pendingDamage(damageDraft);
-  const blockForDamage = damagePending || isApplying;
-  const damageStale =
-    damagePending &&
+  const requiredVersion = Math.max(
+    knownVersion,
+    remoteVersion ?? 0,
+    minimumSnapshotVersion ?? 0,
+  );
+  const waitingForSnapshot = snapshot.version < requiredVersion;
+  // Sheet Cancel/Reload still allows optimistic re-editing. A successful
+  // write or stale combat Discard requires a complete row before any new edit.
+  const waitingToEdit = minimumSnapshotVersion !== null && waitingForSnapshot;
+  const pendingBatch =
+    combatBatch && hasPendingChanges(combatBatch) ? combatBatch : null;
+  const blockForCombat = pendingBatch !== null || isApplying;
+  const combatStale =
+    pendingBatch !== null &&
     !isApplying &&
-    (damageConflict ||
-      Math.max(snapshot.version, remoteVersion ?? 0) > damageDraft.baseVersion);
-  const viewMech = damageDraft ? damageDraft.mech : snapshot.mech;
-  const viewDamage = damageDraft ? damageDraft.value : snapshot.damage;
-  const damageControlsDisabled = isApplying || damageStale || isPending;
+    (combatConflict ||
+      Math.max(snapshot.version, remoteVersion ?? 0) > pendingBatch.baseVersion);
+  const viewMech =
+    combatBatch?.domain === "mech" ? combatBatch.mech : snapshot.mech;
+  const viewDamage =
+    combatBatch?.domain === "mech" ? combatBatch.value : snapshot.damage;
+  const viewPersonal =
+    combatBatch?.domain === "personal"
+      ? combatBatch.value
+      : snapshot.personalCombat;
+  const combatLocked =
+    isEditing || isApplying || isPending || combatStale || waitingForSnapshot;
+  const mechLockedByPersonal = pendingBatch?.domain === "personal";
+  const personalLockedByMech = pendingBatch?.domain === "mech";
+  const damageControlsDisabled = combatLocked || mechLockedByPersonal;
+  const personalControlsDisabled = combatLocked || personalLockedByMech;
+
+  useLayoutEffect(() => {
+    if (minimumSnapshotVersion !== null && !waitingForSnapshot) {
+      setMinimumSnapshotVersion(null);
+    }
+  }, [waitingForSnapshot, minimumSnapshotVersion]);
 
   // A layout effect, not a passive one: a passive effect can be deferred past a
   // later task, so a websocket message could read a stale `false` and refresh the
@@ -199,9 +249,9 @@ export function CharacterEditor({
       setSnapshot(next);
       // A pending batch stays pinned to its original version and mech. Only an
       // acknowledged, non-pending placeholder can be replaced by fresh props.
-      setDamageDraft((current) =>
+      setCombatBatch((current) =>
         current &&
-        !pendingDamage(current) &&
+        !hasPendingChanges(current) &&
         next.version >= current.baseVersion
           ? null
           : current,
@@ -302,6 +352,7 @@ export function CharacterEditor({
             ? await saveCharacter(id, baseVersion, values)
             : await saveCharacter(id, baseVersion, values, campaignArg);
         if (result.ok) {
+          setMinimumSnapshotVersion(result.version);
           setKnownVersion((current) => Math.max(current, result.version));
           setRemoteVersion((current) =>
             current !== null && current > result.version ? current : null,
@@ -341,7 +392,7 @@ export function CharacterEditor({
   }
 
   function beginEdit(): void {
-    if (isPending || knownVersion > snapshot.version || blockForDamage) return;
+    if (isPending || waitingToEdit || blockForCombat) return;
     reset(draftToForm(snapshot.draft));
     setSelectedCampaign(snapshot.campaignId);
     setMechDraft(snapshot.mech);
@@ -352,60 +403,119 @@ export function CharacterEditor({
     setIsEditing(true);
   }
 
-  function changeDamage(value: MechDamage): void {
-    if (damageControlsDisabled || isEditing || viewMech === null) return;
-    setDamageError(null);
-    setDamageDraft((current) => ({
-      ...(current ?? {
-        baseVersion: snapshot.version,
-        mech: snapshot.mech,
-        base: snapshot.damage,
-      }),
-      value,
-    }));
+  function stageCombat(batch: CombatBatch): void {
+    setCombatError(null);
+    setCombatBatch(hasPendingChanges(batch) ? batch : null);
   }
 
-  function applyDamage(): void {
-    if (!damageDraft || !damagePending || damageControlsDisabled) return;
-    const submitted = damageDraft;
-    setDamageError(null);
-    startDamageTransition(async () => {
-      const result = await applyMechDamage(
-        id,
-        submitted.baseVersion,
-        submitted.value,
-      );
-      if (result.ok) {
-        setKnownVersion((current) => Math.max(current, result.version));
-        setRemoteVersion((current) =>
-          current !== null && current > result.version ? current : null,
-        );
-        setDamageDraft({
-          baseVersion: result.version,
-          mech: submitted.mech,
-          base: result.damage,
-          value: result.damage,
-        });
-        setDamageError(null);
-        setDamageConflict(false);
-        const next = latestSnapshotRef.current;
-        if (next.version >= result.version) adoptSnapshot(next);
-        router.refresh();
-      } else if (result.kind === "conflict") {
-        setDamageConflict(true);
-      } else {
-        setDamageError(result.message);
-      }
+  function changeDamage(value: MechDamage): void {
+    if (damageControlsDisabled || snapshot.mech === null) return;
+    stageCombat({
+      ...(combatBatch?.domain === "mech"
+        ? combatBatch
+        : {
+            domain: "mech",
+            baseVersion: snapshot.version,
+            mech: snapshot.mech,
+            base: snapshot.damage,
+          }),
+      value,
     });
   }
 
-  function discardDamage(): void {
-    if (isApplying) return;
-    setDamageDraft(null);
-    setDamageError(null);
-    setDamageConflict(false);
-    if ((remoteVersion ?? 0) > snapshot.version || damageConflict)
+  function changePersonal(value: PersonalCombat): void {
+    if (personalControlsDisabled || snapshot.personalCombat === null) return;
+    stageCombat({
+      ...(combatBatch?.domain === "personal"
+        ? combatBatch
+        : {
+            domain: "personal",
+            baseVersion: snapshot.version,
+            base: snapshot.personalCombat,
+          }),
+      value,
+    });
+  }
+
+  function applyCombat(): void {
+    if (!pendingBatch || combatLocked) return;
+    const submitted = pendingBatch;
+    setCombatError(null);
+    startCombatTransition(async () => {
+      let result;
+      try {
+        result =
+          submitted.domain === "mech"
+            ? await applyMechDamage(id, submitted.baseVersion, submitted.value)
+            : await applyPersonalCombat(
+                id,
+                submitted.baseVersion,
+                submitted.value,
+              );
+      } catch {
+        setCombatError(
+          "Could not confirm the update. Check your connection and try again.",
+        );
+        return;
+      }
+      if (!result.ok) {
+        if (result.kind === "conflict") {
+          setCombatConflict(true);
+        } else {
+          setCombatError(`${result.message} You can also retry Apply.`);
+        }
+        return;
+      }
+
+      const appliedVersion = result.version;
+      setMinimumSnapshotVersion(appliedVersion);
+      setKnownVersion((current) => Math.max(current, appliedVersion));
+      setRemoteVersion((current) =>
+        current !== null && current > appliedVersion ? current : null,
+      );
+      setCombatConflict(false);
+      const next = latestSnapshotRef.current;
+      if (next.version >= appliedVersion) {
+        setCombatBatch(null);
+        adoptSnapshot(next);
+      } else {
+        // Display the acknowledged value, but wait for the complete row to
+        // seed another edit. In particular, its other domain may have changed.
+        setCombatBatch(
+          "damage" in result
+            ? {
+                domain: "mech",
+                baseVersion: appliedVersion,
+                mech: viewMech,
+                base: result.damage,
+                value: result.damage,
+              }
+            : {
+                domain: "personal",
+                baseVersion: appliedVersion,
+                base: result.status,
+                value: result.status,
+              },
+        );
+      }
       router.refresh();
+    });
+  }
+
+  function discardCombat(): void {
+    if (!pendingBatch || isApplying) return;
+    setCombatBatch(null);
+    setCombatError(null);
+    setCombatConflict(false);
+    if (!combatStale) return;
+    const minimum = Math.max(pendingBatch.baseVersion + 1, requiredVersion);
+    const next = latestSnapshotRef.current;
+    if (next.version >= minimum) {
+      adoptSnapshot(next);
+    } else {
+      setMinimumSnapshotVersion(minimum);
+      router.refresh();
+    }
   }
 
   function finishEditing(reload: boolean): void {
@@ -430,29 +540,51 @@ export function CharacterEditor({
   if (playMode === "in-mech" && !viewMech) setPlayMode("on-foot");
 
   const fullMech = !inPlay && tab === "mech";
-  const damageBar = viewMech && (fullMech || blockForDamage) && (
-    <MechDamageBar
-      pending={damagePending}
+  const resetDamage =
+    fullMech && viewMech && !mechLockedByPersonal
+      ? resetMechDamage(viewDamage)
+      : null;
+  const combatBar = (blockForCombat || (fullMech && viewMech)) && (
+    <CombatBatchBar
+      domain={pendingBatch?.domain ?? "mech"}
+      pending={pendingBatch !== null}
       applying={isApplying}
-      stale={damageStale}
-      error={damageError}
-      canReset={!sameMechDamage(resetMechDamage(viewDamage), viewDamage)}
-      onApply={applyDamage}
-      onDiscard={discardDamage}
-      onReset={
-        fullMech ? () => changeDamage(resetMechDamage(viewDamage)) : undefined
+      stale={combatStale}
+      error={combatStale ? null : combatError}
+      canReset={
+        resetDamage !== null &&
+        !damageControlsDisabled &&
+        !sameMechDamage(resetDamage, viewDamage)
       }
+      onApply={applyCombat}
+      onDiscard={discardCombat}
+      onReset={resetDamage ? () => changeDamage(resetDamage) : undefined}
     />
   );
   const mechView = (
-    <MechView
-      layout={inPlay ? "play" : "full"}
-      mech={viewMech}
-      pilot={snapshot.draft}
-      damage={viewDamage}
-      onDamageChange={viewMech === null ? undefined : changeDamage}
-      controlsDisabled={damageControlsDisabled}
-    />
+    <>
+      {viewMech && mechLockedByPersonal && (
+        <p className="text-sm text-hud-amber">
+          Apply or discard personal status before changing mech damage.
+        </p>
+      )}
+      <MechView
+        layout={inPlay ? "play" : "full"}
+        mech={viewMech}
+        pilot={snapshot.draft}
+        damage={viewDamage}
+        onDamageChange={viewMech === null ? undefined : changeDamage}
+        controlsDisabled={damageControlsDisabled}
+      />
+    </>
+  );
+  const loadingSnapshot = waitingForSnapshot && !blockForCombat && (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-hud-muted">
+      <p role="status">Loading latest character…</p>
+      <HudButton type="button" onClick={() => router.refresh()}>
+        Retry refresh
+      </HudButton>
+    </div>
   );
 
   if (!isEditing && inPlay) {
@@ -470,6 +602,7 @@ export function CharacterEditor({
             Back to character
           </HudButton>
         </header>
+        {loadingSnapshot}
         <div
           className="flex flex-wrap gap-2"
           role="group"
@@ -518,30 +651,48 @@ export function CharacterEditor({
             <h2 id={`${baseId}-on-foot`} className="text-lg font-semibold">
               On Foot
             </h2>
+            {viewPersonal && (
+              <>
+                {personalLockedByMech && (
+                  <p className="text-sm text-hud-amber">
+                    Apply or discard mech damage before changing personal status.
+                  </p>
+                )}
+                <PersonalStatus
+                  value={viewPersonal}
+                  onChange={changePersonal}
+                  disabled={personalControlsDisabled}
+                  input={conditionInput}
+                  onInputChange={setConditionInput}
+                />
+              </>
+            )}
             <CombatLoadout value={snapshot.draft} pilot={snapshot.draft} />
           </section>
         )}
-        {damageBar}
+        {combatBar}
       </div>
     );
   }
 
   if (!isEditing) {
-    const damageHintId = `${baseId}-damage-edit-hint`;
+    const combatHintId = `${baseId}-combat-edit-hint`;
     return (
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <TabList baseId={baseId} value={tab} onChange={setTab} />
           <div className="flex flex-wrap items-center gap-2">
-            {blockForDamage && (
+            {blockForCombat && (
               <span
-                id={damageHintId}
+                id={combatHintId}
                 className="font-mono text-xs text-hud-amber"
               >
-                Apply or discard damage first
+                {pendingBatch?.domain === "personal"
+                  ? "Apply or discard personal status first"
+                  : "Apply or discard damage first"}
               </span>
             )}
-            {knownVersion > snapshot.version || isPending ? (
+            {(waitingToEdit && !blockForCombat) || isPending ? (
               <HudButton variant="primary" disabled>
                 Refreshing…
               </HudButton>
@@ -549,8 +700,8 @@ export function CharacterEditor({
               <HudButton
                 variant="primary"
                 onClick={beginEdit}
-                disabled={blockForDamage}
-                aria-describedby={blockForDamage ? damageHintId : undefined}
+                disabled={blockForCombat}
+                aria-describedby={blockForCombat ? combatHintId : undefined}
               >
                 Edit
               </HudButton>
@@ -567,6 +718,7 @@ export function CharacterEditor({
             </HudButton>
           </div>
         </div>
+        {(waitingToEdit || fullMech) && loadingSnapshot}
         {/* Wrappers carry no display class so the `hidden` attribute applies. */}
         <div
           role="tabpanel"
@@ -599,9 +751,20 @@ export function CharacterEditor({
           hidden={tab !== "mech"}
         >
           {mechView}
-          {fullMech && damageBar}
+          {fullMech && viewMech && mechLockedByPersonal && (
+            <HudButton
+              type="button"
+              variant="danger"
+              aria-label="Reset all damage"
+              className="min-h-11"
+              disabled
+            >
+              Reset all
+            </HudButton>
+          )}
+          {fullMech && combatBar}
         </div>
-        {!fullMech && damageBar}
+        {!fullMech && combatBar}
       </div>
     );
   }

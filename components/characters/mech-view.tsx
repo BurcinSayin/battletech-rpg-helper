@@ -30,7 +30,7 @@ import type { MechData } from "@/lib/mech/types";
 import { EMPTY_SLOT } from "@/lib/mech/types";
 import { resolveMechWeaponReference } from "@/lib/mech/weapon-reference";
 import { cn } from "@/lib/utils";
-import { HudButton, Panel } from "./ui";
+import { HudButton, Panel, StepButtons } from "./ui";
 
 const NO_DAMAGE: MechDamage = emptyMechDamage();
 const COUNTER_MAX = MECH_DAMAGE_LIMITS.counter;
@@ -121,51 +121,6 @@ function StatusWord({ tone, depleted }: { tone: Tone; depleted: string }) {
     );
   }
   return null;
-}
-
-/** 44px square +/- control. */
-const stepButton =
-  "flex h-11 min-w-11 items-center justify-center rounded-md border border-hud-line bg-hud-bg/40 font-mono text-lg leading-none text-hud-text transition hover:border-hud-amber hover:text-hud-amber active:scale-95 disabled:pointer-events-none disabled:opacity-30";
-
-function StepButtons({
-  minusLabel,
-  plusLabel,
-  onMinus,
-  onPlus,
-  minusDisabled,
-  plusDisabled,
-  className,
-}: {
-  minusLabel: string;
-  plusLabel: string;
-  onMinus: () => void;
-  onPlus: () => void;
-  minusDisabled: boolean;
-  plusDisabled: boolean;
-  className?: string;
-}) {
-  return (
-    <div className={cn("grid grid-cols-2 gap-1.5", className)}>
-      <button
-        type="button"
-        aria-label={minusLabel}
-        disabled={minusDisabled}
-        onClick={onMinus}
-        className={stepButton}
-      >
-        −
-      </button>
-      <button
-        type="button"
-        aria-label={plusLabel}
-        disabled={plusDisabled}
-        onClick={onPlus}
-        className={stepButton}
-      >
-        +
-      </button>
-    </div>
-  );
 }
 
 // ---------------------------------------------------------------------------

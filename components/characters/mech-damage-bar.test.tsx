@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
-import { MechDamageBar, MechDamageResetWarning } from "./mech-damage-bar";
+import { CombatBatchBar, MechDamageResetWarning } from "./mech-damage-bar";
 
 afterEach(cleanup);
 
-type Props = Parameters<typeof MechDamageBar>[0];
+type Props = Parameters<typeof CombatBatchBar>[0];
 
 function setup(overrides: Partial<Props> = {}) {
   const props: Props = {
+    domain: "mech",
     pending: false,
     applying: false,
     stale: false,
@@ -19,14 +20,14 @@ function setup(overrides: Partial<Props> = {}) {
     onReset: vi.fn(),
     ...overrides,
   };
-  render(<MechDamageBar {...props} />);
+  render(<CombatBatchBar {...props} />);
   return props;
 }
 
 const btn = (name: string) => screen.getByRole("button", { name });
 const isDisabled = (el: HTMLElement) => el.matches(":disabled");
 
-describe("MechDamageBar", () => {
+describe("CombatBatchBar", () => {
   it("is quiet when nothing is pending", () => {
     setup();
     expect(screen.getByRole("status").textContent).toContain("up to date");
@@ -95,6 +96,38 @@ describe("MechDamageBar", () => {
       expect(b.className).toMatch(/\bmin-h-11\b/);
       expect(b.getAttribute("type")).toBe("button");
     }
+  });
+
+  it("labels personal Apply and Discard, shows errors, and never offers Reset", () => {
+    const props = setup({
+      domain: "personal",
+      pending: true,
+      canReset: true,
+      error: "Check your connection and try again.",
+    });
+    expect(screen.getByRole("region", { name: "Personal status" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain(
+      "Personal status changes not applied",
+    );
+    expect(screen.getByRole("alert").textContent).toBe(props.error);
+    expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();
+    fireEvent.click(btn("Apply personal status"));
+    fireEvent.click(btn("Discard personal status changes"));
+    expect(props.onApply).toHaveBeenCalledOnce();
+    expect(props.onDiscard).toHaveBeenCalledOnce();
+  });
+
+  it("offers only load-latest Discard for stale personal changes", () => {
+    const props = setup({ domain: "personal", pending: true, stale: true });
+    expect(screen.getByRole("status").textContent).toContain(
+      "started marking personal status",
+    );
+    expect(isDisabled(btn("Apply personal status"))).toBe(true);
+    const discard = btn("Discard personal status changes");
+    expect(discard.textContent).toBe("Discard, load latest");
+    fireEvent.click(discard);
+    expect(props.onDiscard).toHaveBeenCalledOnce();
+    expect(props.onApply).not.toHaveBeenCalled();
   });
 });
 

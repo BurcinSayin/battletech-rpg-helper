@@ -13,20 +13,22 @@ import { emptyDraft } from "@/lib/btcc";
 import { emptyMech } from "@/lib/mech/schema";
 import { emptyMechDamage, type MechDamage } from "@/lib/mech/damage";
 import type { ApplyMechDamageResult } from "./mech-damage-actions";
+import type { ApplyPersonalCombatResult } from "./personal-combat-actions";
 import type { SaveResult } from "@/app/(app)/characters/actions";
 
 // Stub the server action so jsdom never pulls server-only modules, and so we can
 // assert exactly how many arguments the save is called with.
-const { saveCharacter, applyMechDamage, refresh, realtime } = vi.hoisted(
-  () => ({
+const { saveCharacter, applyMechDamage, applyPersonalCombat, refresh, realtime } =
+  vi.hoisted(() => ({
     saveCharacter: vi.fn(),
     applyMechDamage: vi.fn(),
+    applyPersonalCombat: vi.fn(),
     refresh: vi.fn(),
     realtime: { deliver: null as ((version: number) => void) | null },
-  }),
-);
+  }));
 vi.mock("@/app/(app)/characters/actions", () => ({ saveCharacter }));
 vi.mock("./mech-damage-actions", () => ({ applyMechDamage }));
+vi.mock("./personal-combat-actions", () => ({ applyPersonalCombat }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 // Model the hook's version filter without opening a websocket. Each render
 // replaces the delivery callback, just as the real hook updates its refs.
@@ -105,6 +107,17 @@ vi.mock("@/components/characters/mech-tab", () => ({
               Increase heat
             </button>
           )}
+          {onDamageChange && (
+            <button
+              type="button"
+              disabled={controlsDisabled || damage.heat === 0}
+              onClick={() =>
+                onDamageChange({ ...damage, heat: damage.heat - 1 })
+              }
+            >
+              Decrease heat
+            </button>
+          )}
         </>
       )}
     </div>
@@ -112,7 +125,8 @@ vi.mock("@/components/characters/mech-tab", () => ({
 }));
 
 vi.mock("@/components/characters/mech-damage-bar", () => ({
-  MechDamageBar: ({
+  CombatBatchBar: ({
+    domain,
     pending,
     applying,
     stale,
@@ -122,6 +136,7 @@ vi.mock("@/components/characters/mech-damage-bar", () => ({
     onDiscard,
     onReset,
   }: {
+    domain: "mech" | "personal";
     pending: boolean;
     applying: boolean;
     stale: boolean;
@@ -129,13 +144,17 @@ vi.mock("@/components/characters/mech-damage-bar", () => ({
     canReset: boolean;
     onApply: () => void;
     onDiscard: () => void;
-    onReset: () => void;
+    onReset?: () => void;
   }) => (
-    <div data-testid="damage-bar">
+    <div data-testid="damage-bar" data-domain={domain}>
       {stale ? (
-        <p role="status">Damage draft is stale</p>
+        <p role="status">
+          {domain === "mech" ? "Damage draft is stale" : "Personal status draft is stale"}
+        </p>
       ) : applying ? (
-        <p role="status">Applying damage</p>
+        <p role="status">
+          {domain === "mech" ? "Applying damage" : "Applying personal status"}
+        </p>
       ) : null}
       {error && <p role="alert">{error}</p>}
       <button
@@ -143,18 +162,22 @@ vi.mock("@/components/characters/mech-damage-bar", () => ({
         disabled={!pending || applying || stale}
         onClick={onApply}
       >
-        Apply damage
+        {domain === "mech" ? "Apply damage" : "Apply personal status"}
       </button>
       <button type="button" disabled={!pending || applying} onClick={onDiscard}>
-        Discard damage changes
+        {domain === "mech"
+          ? "Discard damage changes"
+          : "Discard personal status changes"}
       </button>
-      <button
-        type="button"
-        disabled={!canReset || applying || stale}
-        onClick={onReset}
-      >
-        Reset all damage
-      </button>
+      {domain === "mech" && onReset && !stale && (
+        <button
+          type="button"
+          disabled={!canReset || applying}
+          onClick={onReset}
+        >
+          Reset all damage
+        </button>
+      )}
     </div>
   ),
   MechDamageResetWarning: () => <p role="status">Mech damage reset warning</p>,
@@ -177,12 +200,18 @@ beforeEach(() => {
     version: 2,
     damage,
   }));
+  applyPersonalCombat.mockImplementation(async (_id, version, status) => ({
+    ok: true,
+    version: version + 1,
+    status,
+  }));
 });
 
 afterEach(() => {
   cleanup();
   saveCharacter.mockReset();
   applyMechDamage.mockReset();
+  applyPersonalCombat.mockReset();
   refresh.mockReset();
   realtime.deliver = null;
 });
@@ -864,7 +893,9 @@ describe("CharacterEditor — edit snapshots", () => {
     await screen.findByRole("button", { name: "Refreshing…" });
     deliverRealtime(2);
     expect(refresh).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe(
+      "Loading latest character…",
+    );
     deliverRealtime(3);
     expect(refresh).toHaveBeenCalledTimes(2);
 
@@ -1013,11 +1044,9 @@ describe("CharacterEditor — pending remote notices", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
 
     editor.receive(2, "Saved Pilot");
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expectName("Saved Pilot");
-    expect(screen.getByRole("status")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Refreshing…" }).disabled).toBe(true);
+    expect(screen.getByRole("heading", { name: "Saved Pilot" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry refresh" }));
     expect(refresh).toHaveBeenCalledTimes(2);
     editor.receive(3, "Newest Pilot");
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
@@ -1113,7 +1142,9 @@ describe("CharacterEditor — mech damage batches", () => {
     expect(damageButton("Increase heat").disabled).toBe(true);
     expect(screen.getByText("Heat: 1; pilot hits: 0")).toBeTruthy();
     fireEvent.click(damageButton("Discard damage changes"));
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Loading latest character…");
+    expect(damageButton("Increase heat").disabled).toBe(true);
+    expect(damageButton("Reset all damage").disabled).toBe(true);
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
@@ -1251,7 +1282,6 @@ describe("CharacterEditor — mech damage batches", () => {
         expect(damageButton("Apply damage").disabled).toBe(true);
         expect(damageButton("Discard damage changes").disabled).toBe(false);
       } else {
-        expect(screen.queryByRole("status")).toBeNull();
         expect(screen.getByText("Heat: 2; pilot hits: 1")).toBeTruthy();
         expect(screen.queryByText("Heat: 0; pilot hits: 0")).toBeNull();
         if (delivery === "realtime") {
@@ -1260,6 +1290,7 @@ describe("CharacterEditor — mech damage batches", () => {
           expect(screen.getByText("Heat: 2; pilot hits: 1")).toBeTruthy();
           editor.receive(2, "Stored Pilot", { mechDamage: authoritative });
         }
+        expect(screen.queryByRole("status")).toBeNull();
         expect(screen.getByText("Heat: 2; pilot hits: 1")).toBeTruthy();
         expect(damageButton("Edit").disabled).toBe(false);
       }
@@ -1773,4 +1804,370 @@ describe("CharacterEditor — On Foot Play", () => {
     expect(button("On Foot").getAttribute("aria-pressed")).toBe("true");
     expect(applyMechDamage).not.toHaveBeenCalled();
   });
+});
+
+describe("CharacterEditor — personal status batches", () => {
+  const increase = "Increase personal damage";
+  const decrease = "Decrease personal damage";
+  const apply = "Apply personal status";
+  const discard = "Discard personal status changes";
+  const button = (name: string) =>
+    screen.getByRole<HTMLButtonElement>("button", { name });
+  const click = (name: string) => fireEvent.click(button(name));
+  const conditionInput = () =>
+    screen.getByRole<HTMLInputElement>("textbox", { name: "Condition" });
+
+  function addCondition(value: string) {
+    fireEvent.change(conditionInput(), { target: { value } });
+    click("Add");
+  }
+
+  function expectDamage(damage: number) {
+    expect(screen.getByText("Personal damage:").textContent).toBe(
+      `Personal damage: ${damage}`,
+    );
+  }
+
+  function expectConditions(...labels: string[]) {
+    const list = screen.queryByRole("list", { name: "Conditions" });
+    expect(
+      list
+        ? within(list).getAllByRole("listitem").map((item) => item.querySelector("span")!.textContent)
+        : [],
+    ).toEqual(labels);
+  }
+
+  it("retains unfinished text but leaves the editor clean until Add", () => {
+    renderSnapshot({ mech: MECH_A });
+    click("Enter Play");
+    click("On Foot");
+    fireEvent.change(conditionInput(), { target: { value: "  Unfinished  " } });
+    click("In Mech");
+    click("On Foot");
+    expect(conditionInput().value).toBe("  Unfinished  ");
+    expectConditions();
+    expect(screen.queryByTestId("damage-bar")).toBeNull();
+    click("Back to character");
+    expect(button("Edit").disabled).toBe(false);
+  });
+
+  it("stages without a mech, survives reference navigation, and displays the authoritative Apply", async () => {
+    renderSnapshot();
+    click("Enter Play");
+    const stage = () => {
+      click(increase);
+      click(increase);
+      addCondition("Prone");
+    };
+    stage();
+    click("Back to character");
+    openTab("Equipment");
+    expect(button("Edit").disabled).toBe(true);
+    expect(button("Edit").getAttribute("aria-describedby")).toBe(
+      screen.getByText("Apply or discard personal status first").id,
+    );
+    expect(screen.getAllByTestId("damage-bar")).toHaveLength(1);
+    click("Enter Play");
+    expectDamage(2);
+    expectConditions("Prone");
+    click(discard);
+    expectDamage(0);
+    expectConditions();
+    expect(screen.queryByTestId("damage-bar")).toBeNull();
+    expect(applyPersonalCombat).not.toHaveBeenCalled();
+
+    stage();
+    applyPersonalCombat.mockResolvedValueOnce({
+      ok: true,
+      version: 2,
+      status: { damage: 3, conditions: ["Prone", "Shaken"] },
+    });
+    click(apply);
+    await screen.findByText("Loading latest character…");
+    expect(applyPersonalCombat).toHaveBeenCalledOnce();
+    expect(applyPersonalCombat).toHaveBeenCalledWith("c1", 1, {
+      damage: 2,
+      conditions: ["Prone"],
+    });
+    expect(applyMechDamage).not.toHaveBeenCalled();
+    expectDamage(3);
+    expectConditions("Prone", "Shaken");
+  });
+
+  it("keeps the loadout when stored personal status is unavailable", () => {
+    renderSnapshot({ personalCombat: null });
+    click("Enter Play");
+    expect(screen.getByRole("heading", { name: "// Combat loadout" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "// Personal status" })).toBeNull();
+    expect(screen.queryByRole("button", { name: increase })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Condition" })).toBeNull();
+  });
+
+  it("blocks the other domain in both directions, including full-Mech Reset", async () => {
+    const mechDamage = { ...emptyMechDamage(), heat: 1, pilotHits: 2 };
+    const editor = renderSnapshot({ mech: MECH_A, mechDamage });
+    click("Enter Play");
+    click("On Foot");
+    click(increase);
+    addCondition("Prone");
+    click("In Mech");
+    expect(button("Increase heat").disabled).toBe(true);
+    expect(screen.getByText("Apply or discard personal status before changing mech damage.")).toBeTruthy();
+    click("Increase heat");
+    click("Open full Mech tab");
+    const panel = within(screen.getByRole("tabpanel", { name: "Mech" }));
+    const bar = panel.getByTestId("damage-bar");
+    expect(screen.getAllByTestId("damage-bar")).toEqual([bar]);
+    expect(within(bar).queryByRole("button", { name: "Reset all damage" })).toBeNull();
+    expect(button("Reset all damage").disabled).toBe(true);
+    click("Reset all damage");
+    expect(panel.getByText("Heat: 1; pilot hits: 2")).toBeTruthy();
+    click(apply);
+    await screen.findByText("Loading latest character…");
+    const personalCombat = { damage: 1, conditions: ["Prone"] };
+    expect(applyPersonalCombat).toHaveBeenCalledOnce();
+    expect(applyPersonalCombat).toHaveBeenCalledWith("c1", 1, personalCombat);
+    expect(applyMechDamage).not.toHaveBeenCalled();
+    editor.receive(2, "Stored Pilot", { mechDamage, personalCombat });
+    expect(panel.getByText("Heat: 1; pilot hits: 2")).toBeTruthy();
+
+    click("Increase heat");
+    click("Enter Play");
+    click("On Foot");
+    expect(screen.getByText("Apply or discard mech damage before changing personal status.")).toBeTruthy();
+    expect(conditionInput().disabled).toBe(true);
+    for (const name of [increase, decrease, "Add", "Remove Prone (condition 1)"]) {
+      expect(button(name).disabled).toBe(true);
+      click(name);
+    }
+    expectDamage(1);
+    expectConditions("Prone");
+    applyMechDamage.mockResolvedValueOnce({
+      ok: true,
+      version: 3,
+      damage: { ...mechDamage, heat: 2 },
+    });
+    click("Apply damage");
+    await screen.findByText("Loading latest character…");
+    expect(applyMechDamage).toHaveBeenCalledOnce();
+    expect(applyMechDamage).toHaveBeenCalledWith("c1", 2, {
+      ...mechDamage,
+      heat: 2,
+    });
+    expect(applyPersonalCombat).toHaveBeenCalledOnce();
+    editor.receive(3, "Stored Pilot", {
+      mechDamage: { ...mechDamage, heat: 2 },
+      personalCombat,
+    });
+    expectDamage(1);
+    expectConditions("Prone");
+  });
+
+  it("unlocks on exact base, but not for the same condition labels in a different order", () => {
+    renderSnapshot({
+      mech: MECH_A,
+      personalCombat: { damage: 0, conditions: ["Prone", "Shaken"] },
+    });
+    click("Enter Play");
+    click("On Foot");
+    click(increase);
+    click(decrease);
+    expect(screen.queryByTestId("damage-bar")).toBeNull();
+    click("Remove Prone (condition 1)");
+    addCondition("Prone");
+    expectConditions("Shaken", "Prone");
+    expect(button(apply).disabled).toBe(false);
+    click("Remove Shaken (condition 1)");
+    addCondition("Shaken");
+    expectConditions("Prone", "Shaken");
+    expect(screen.queryByTestId("damage-bar")).toBeNull();
+    click("In Mech");
+    click("Increase heat");
+    click("Decrease heat");
+    expect(screen.queryByTestId("damage-bar")).toBeNull();
+    click("Back to character");
+    expect(button("Edit").disabled).toBe(false);
+    expect(applyMechDamage).not.toHaveBeenCalled();
+    expect(applyPersonalCombat).not.toHaveBeenCalled();
+  });
+
+  it("pins stale personal marks while reference views adopt newer sheet and mech data", () => {
+    const editor = renderSnapshot({ mech: MECH_A });
+    click("Enter Play");
+    click("On Foot");
+    click(increase);
+    addCondition("Prone");
+    click("Back to character");
+    editor.receive(2, "Remote Pilot", {
+      mech: MECH_B,
+      mechDamage: { ...emptyMechDamage(), heat: 5, pilotHits: 3 },
+      personalCombat: { damage: 4, conditions: ["Shaken"] },
+    });
+    expect(screen.getByRole("heading", { name: "Remote Pilot" })).toBeTruthy();
+    openTab("Mech");
+    expect(screen.getByText("Mech view: Locust")).toBeTruthy();
+    expect(screen.getByText("Heat: 5; pilot hits: 3")).toBeTruthy();
+    click("Enter Play");
+    expectDamage(1);
+    expectConditions("Prone");
+    expect(screen.getByText("Personal status draft is stale")).toBeTruthy();
+    expect(button(increase).disabled).toBe(true);
+    expect(button(apply).disabled).toBe(true);
+    click(discard);
+    expectDamage(4);
+    expectConditions("Shaken");
+    expect(button(increase).disabled).toBe(false);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it.each(["realtime", "conflict"] as const)(
+    "waits for adequate full props after stale Discard (%s)",
+    async (source) => {
+      const editor = renderSnapshot({ mech: MECH_A });
+      click("Enter Play");
+      click("On Foot");
+      click(increase);
+      if (source === "realtime") {
+        deliverRealtime(3);
+      } else {
+        applyPersonalCombat.mockResolvedValueOnce({ ok: false, kind: "conflict" });
+        click(apply);
+      }
+      await screen.findByText("Personal status draft is stale");
+      expect(button(apply).disabled).toBe(true);
+      click(discard);
+      expectDamage(0);
+      expect(button(increase).disabled).toBe(true);
+      expect(screen.getByText("Loading latest character…")).toBeTruthy();
+      click("Retry refresh");
+      const nextVersion = source === "realtime" ? 3 : 2;
+      editor.receive(nextVersion - 1, "Too early");
+      expect(button(increase).disabled).toBe(true);
+      click("In Mech");
+      expect(button("Increase heat").disabled).toBe(true);
+      click("Back to character");
+      expect(button("Refreshing…").disabled).toBe(true);
+      openTab("Mech");
+      expect(button("Reset all damage").disabled).toBe(true);
+      editor.receive(nextVersion, "Current Pilot", {
+        personalCombat: { damage: 5, conditions: ["Remote"] },
+      });
+      expect(button("Edit").disabled).toBe(false);
+      click("Enter Play");
+      click("On Foot");
+      click(increase);
+      click(apply);
+      await waitFor(() => expect(applyPersonalCombat).toHaveBeenLastCalledWith(
+        "c1", nextVersion, { damage: 6, conditions: ["Remote"] },
+      ));
+    },
+  );
+
+  it.each(["invalid", "error", "rejection"] as const)(
+    "keeps the original payload and version available for retry after %s",
+    async (failure) => {
+      if (failure === "rejection") {
+        applyPersonalCombat.mockRejectedValueOnce(new Error("disconnected"));
+      } else {
+        applyPersonalCombat.mockResolvedValueOnce({
+          ok: false,
+          kind: failure,
+          message: "Personal status could not be applied.",
+        });
+      }
+      renderSnapshot();
+      click("Enter Play");
+      click(increase);
+      addCondition("Prone");
+      click(apply);
+      const error = await screen.findByRole("alert");
+      expect(error.textContent).toMatch(/retry Apply|Check your connection and try again/);
+      expectDamage(1);
+      expectConditions("Prone");
+      expect(refresh).not.toHaveBeenCalled();
+      await waitFor(() => expect(button(apply).disabled).toBe(false));
+      click(apply);
+      await waitFor(() => expect(applyPersonalCombat).toHaveBeenCalledTimes(2));
+      expect(applyPersonalCombat.mock.calls[1]).toEqual(applyPersonalCombat.mock.calls[0]);
+    },
+  );
+
+  it("keeps writes blocked during Apply and prefers a newer snapshot to a late acknowledgement", async () => {
+    let resolve!: (result: ApplyPersonalCombatResult) => void;
+    const promise = new Promise<ApplyPersonalCombatResult>((fulfill) => {
+      resolve = fulfill;
+    });
+    applyPersonalCombat.mockReturnValueOnce(promise);
+    const editor = renderSnapshot({ mech: MECH_A });
+    click("Enter Play");
+    click("On Foot");
+    click(increase);
+    click(apply);
+    await screen.findByText("Applying personal status");
+    editor.receive(3, "Newer Pilot", {
+      mechDamage: { ...emptyMechDamage(), heat: 4 },
+      personalCombat: { damage: 5, conditions: ["Newer"] },
+    });
+    expect(screen.getByText("Applying personal status")).toBeTruthy();
+    expectDamage(1);
+    for (const name of [increase, apply, discard]) expect(button(name).disabled).toBe(true);
+    click("In Mech");
+    expect(button("Increase heat").disabled).toBe(true);
+    click("Open full Mech tab");
+    expect(button("Reset all damage").disabled).toBe(true);
+    expect(button("Edit").disabled).toBe(true);
+    await act(async () => {
+      resolve({ ok: true, version: 2, status: { damage: 1, conditions: [] } });
+      await promise;
+    });
+    expect(button("Edit").disabled).toBe(false);
+    click("Enter Play");
+    click("On Foot");
+    expectDamage(5);
+    expectConditions("Newer");
+  });
+
+  it.each(["personal", "mech", "sheet"] as const)(
+    "does not start new edits against old props after a %s acknowledgement",
+    async (domain) => {
+      const editor = renderSnapshot({
+        mech: MECH_A,
+        mechDamage: { ...emptyMechDamage(), heat: 1 },
+      });
+      if (domain === "sheet") {
+        click("Edit");
+        click("Save");
+      } else {
+        click("Enter Play");
+        if (domain === "mech") {
+          click("Increase heat");
+          click("Apply damage");
+        } else {
+          click("On Foot");
+          click(increase);
+          click(apply);
+        }
+      }
+      await screen.findByText("Loading latest character…");
+      deliverRealtime(2);
+      editor.receive(1, "Older Pilot");
+      if (domain === "sheet") click("Enter Play");
+      click("On Foot");
+      expect(button(increase).disabled).toBe(true);
+      click(increase);
+      click("In Mech");
+      expect(button("Increase heat").disabled).toBe(true);
+      click("Open full Mech tab");
+      expect(button("Reset all damage").disabled).toBe(true);
+      expect(button("Refreshing…").disabled).toBe(true);
+      expect(refresh).toHaveBeenCalledOnce();
+      editor.receive(2, "Stored Pilot");
+      expect(button("Edit").disabled).toBe(false);
+      expect(button("Increase heat").disabled).toBe(false);
+      click("Enter Play");
+      click("On Foot");
+      expect(button(increase).disabled).toBe(false);
+      expect(screen.queryByTestId("damage-bar")).toBeNull();
+    },
+  );
 });

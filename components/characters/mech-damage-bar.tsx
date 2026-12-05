@@ -4,12 +4,13 @@ import { useId } from "react";
 import { cn } from "@/lib/utils";
 import { HudButton } from "./ui";
 
-export type MechDamageBarProps = {
-  /** Local damage changes differ from the stored damage. */
+export type CombatBatchBarProps = {
+  domain: "mech" | "personal";
+  /** Local changes differ from stored values. */
   pending: boolean;
   /** An Apply is in flight. */
   applying: boolean;
-  /** The character changed after these damage changes were started. */
+  /** The character changed after this batch started. */
   stale: boolean;
   /** User-safe message from the last failed Apply. */
   error: string | null;
@@ -22,13 +23,9 @@ export type MechDamageBarProps = {
 
 const barButton = "min-h-11 px-4";
 
-/**
- * Status and batch actions for mech damage in view mode. Damage changes stay
- * local until Apply. When pending, the bar sticks to the bottom of its
- * container so Apply stays in thumb reach while scrolling the Mech tab. Render
- * it after `<MechView>` in the same container for that to work.
- */
-export function MechDamageBar({
+/** Sticky status and actions for the active combat batch. */
+export function CombatBatchBar({
+  domain,
   pending,
   applying,
   stale,
@@ -37,26 +34,29 @@ export function MechDamageBar({
   onApply,
   onDiscard,
   onReset,
-}: MechDamageBarProps) {
+}: CombatBatchBarProps) {
   const statusId = useId();
   const active = pending || applying || stale || error !== null;
+  const personal = domain === "personal";
+  const title = personal ? "Personal status" : "Mech damage";
+  const showReset = !personal && onReset !== undefined && !stale;
 
   let message: string;
   if (stale) {
-    message =
-      "This character changed since you started marking damage. These changes can't be applied. Discard them to load the latest version.";
+    message = personal
+      ? "This character changed since you started marking personal status. These changes can't be applied. Discard them to load the latest version."
+      : "This character changed since you started marking damage. These changes can't be applied. Discard them to load the latest version.";
   } else if (applying) {
-    message = "Applying damage…";
+    message = personal ? "Applying personal status…" : "Applying damage…";
   } else if (pending) {
-    message =
-      "Damage changes not applied yet. Apply or discard them before you can Edit.";
+    message = `${personal ? "Personal status" : "Damage"} changes not applied yet. Apply or discard them before you can Edit.`;
   } else {
-    message = "Damage is up to date.";
+    message = `${personal ? "Personal status" : "Damage"} is up to date.`;
   }
 
   return (
     <section
-      aria-label="Mech damage"
+      aria-label={title}
       className={cn(
         "rounded-lg border p-3 transition-colors",
         active
@@ -65,7 +65,7 @@ export function MechDamageBar({
         stale && "border-hud-red/50",
       )}
     >
-      <h3 className="mb-1 font-semibold">Mech damage</h3>
+      <h3 className="mb-1 font-semibold">{title}</h3>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p
           id={statusId}
@@ -91,10 +91,10 @@ export function MechDamageBar({
         <div
           className={cn(
             "grid gap-2 sm:flex sm:shrink-0",
-            stale || !onReset ? "grid-cols-2" : "grid-cols-3",
+            showReset ? "grid-cols-3" : "grid-cols-2",
           )}
         >
-          {onReset && !stale && (
+          {showReset && (
             <HudButton
               type="button"
               variant="danger"
@@ -109,7 +109,11 @@ export function MechDamageBar({
           <HudButton
             type="button"
             variant="ghost"
-            aria-label="Discard damage changes"
+            aria-label={
+              personal
+                ? "Discard personal status changes"
+                : "Discard damage changes"
+            }
             aria-describedby={stale ? statusId : undefined}
             className={barButton}
             disabled={(!pending && !stale) || applying}
@@ -120,7 +124,7 @@ export function MechDamageBar({
           <HudButton
             type="button"
             variant="primary"
-            aria-label="Apply damage"
+            aria-label={personal ? "Apply personal status" : "Apply damage"}
             className={barButton}
             disabled={!pending || applying || stale}
             onClick={onApply}
