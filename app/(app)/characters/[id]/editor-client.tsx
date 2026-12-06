@@ -886,7 +886,7 @@ export function CharacterEditor({
               <p className="mb-3 text-xs text-hud-muted">
                 Raw attribute XP (100 XP per level).
               </p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2">
                 {ATTRIBUTE_KEYS.map((key) => (
                   <Controller
                     key={key}

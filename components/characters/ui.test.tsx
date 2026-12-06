@@ -87,4 +87,17 @@ describe("Stepper", () => {
     fireEvent.click(screen.getByRole("button", { name: "Increase DEX" }));
     expect(onChange).toHaveBeenLastCalledWith(105);
   });
+
+  it("hides native number spinners and keeps +/- buttons non-shrinking inside flex cards", () => {
+    render(<Stepper label="STR" value={400} onChange={vi.fn()} />);
+    const input = screen.getByLabelText("STR");
+    const minus = screen.getByRole("button", { name: "Decrease STR" });
+    const plus = screen.getByRole("button", { name: "Increase STR" });
+
+    expect(input.className).toContain("min-w-0");
+    expect(input.className).toContain("flex-1");
+    expect(input.className).toContain("[appearance:textfield]");
+    expect(minus.className).toContain("shrink-0");
+    expect(plus.className).toContain("shrink-0");
+  });
 });

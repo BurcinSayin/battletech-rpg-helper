@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 /** Shared input styling for the dark HUD editor (mirrors auth's `fieldClass`). */
 export const hudInput =
-  "w-full rounded-md border border-hud-line bg-hud-raised px-3 py-2 text-sm text-hud-text outline-none transition focus:border-hud-amber/60 placeholder:text-hud-muted";
+  "w-full rounded-md border border-hud-line bg-hud-raised px-3 py-2 text-sm text-hud-text outline-none transition [color-scheme:dark] placeholder:text-hud-muted focus:border-hud-amber/60";
 
 /** A `// SECTION` panel with an optional count/action in the header. */
 export function Panel({
@@ -137,7 +137,7 @@ export function Stepper({
           type="button"
           aria-label={`Decrease ${label}`}
           onClick={() => onChange(Math.max(min, value - step))}
-          className="h-7 w-7 rounded border border-hud-line text-hud-muted hover:border-hud-amber hover:text-hud-amber"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-hud-line text-hud-muted hover:border-hud-amber hover:text-hud-amber"
         >
           −
         </button>
@@ -146,13 +146,13 @@ export function Stepper({
           aria-label={label}
           value={Number.isFinite(value) ? value : 0}
           onChange={(e) => onChange(Number(e.target.value))}
-          className="w-16 bg-transparent text-center font-mono text-lg text-hud-text outline-none"
+          className="min-w-0 flex-1 bg-transparent text-center font-mono text-lg text-hud-text outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
         <button
           type="button"
           aria-label={`Increase ${label}`}
           onClick={() => onChange(value + step)}
-          className="h-7 w-7 rounded border border-hud-line text-hud-muted hover:border-hud-amber hover:text-hud-amber"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-hud-line text-hud-muted hover:border-hud-amber hover:text-hud-amber"
         >
           +
         </button>
