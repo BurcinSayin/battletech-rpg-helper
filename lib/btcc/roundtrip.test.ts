@@ -10,6 +10,7 @@ import {
 import { parseBtcc } from "./parse";
 import { serializeBtcc } from "./serialize";
 import { readFixture, FIXTURE_NAMES } from "./test-fixtures";
+import { emptyDraft } from "./types";
 
 /** First line where two strings differ — for a readable failure message. */
 function firstDiff(a: string, b: string): string {
@@ -53,6 +54,16 @@ describe("btcc round-trip", () => {
       });
     });
   }
+});
+
+it("preserves character records when a serialized name ends in <notes>", () => {
+  const draft = emptyDraft();
+  draft.scalars.name = "Pilot<notes>";
+  draft.attrs.STR = 250;
+  draft.skills.push({ name: "Small Arms", xp: 80 });
+
+  const serialized = serializeBtcc(draft);
+  expect(parseBtcc(serialized)).toEqual(draft);
 });
 
 it("wizard-built character survives database storage and a byte-equal .btcc re-import", () => {

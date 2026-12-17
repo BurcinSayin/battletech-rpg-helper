@@ -50,6 +50,39 @@ describe("parseBtcc", () => {
     expect(lisa.notes.endsWith("\n")).toBe(false);
   });
 
+  it.each([
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+  ])("only opens notes on its own line (%s)", (_, eol) => {
+    const notes = ["", "  Keep this spacing  ", "<notes>", "age:99", ""];
+    const draft = parseBtcc(
+      [
+        "name:Pilot<notes>",
+        "aff:<notes>",
+        "chrweapon:Training kit<notes>",
+        "<notes> ",
+        " <notes>",
+        "age:21",
+        "<notes>",
+        ...notes,
+        "</notes>",
+        "",
+      ].join(eol),
+    );
+
+    expect(draft.scalars.name).toBe("Pilot<notes>");
+    expect(draft.scalars.aff).toBe("<notes>");
+    expect(draft.chrWeapons).toEqual(["Training kit<notes>"]);
+    expect(draft.scalars.age).toBe(21);
+    expect(draft.notes).toBe(notes.join("\n"));
+  });
+
+  it("recognizes a notes opener on the first line", () => {
+    expect(parseBtcc("<notes>\nname:just notes\n</notes>\n").notes).toBe(
+      "name:just notes",
+    );
+  });
+
   describe("test.btcc passthrough sections", () => {
     const t = parseBtcc(readFixture("test.btcc"));
 

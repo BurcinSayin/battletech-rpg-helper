@@ -5,7 +5,7 @@ import {
   emptyDraft,
 } from "./types";
 
-const NOTES_OPEN = "<notes>\n";
+const NOTES_OPEN = /(?:^|\n)<notes>\n/;
 const NOTES_CLOSE = "\n</notes>";
 
 const SCALAR_KEY_SET = new Set<keyof BtccScalars>([
@@ -55,8 +55,8 @@ function splitPair(value: string): [string, string] | null {
 /**
  * Parse `.btcc` text into a `BtccDraft`.
  *
- * The notes block is captured verbatim (the exact substring between the opening
- * `<notes>\n` and the final `\n</notes>`), which — unlike the desktop's
+ * The notes block is captured verbatim (the exact substring between the standalone
+ * `<notes>` opening line and the final `\n</notes>`), which — unlike the desktop's
  * line-by-line re-append — lets `serializeBtcc` reproduce it byte-for-byte.
  * Unknown keys are ignored (forward-compatible, matching the desktop loader).
  */
@@ -69,9 +69,9 @@ export function parseBtcc(text: string): BtccDraft {
 
   // Carve off the notes block first so its body is never line-processed.
   let lineSection = normalized;
-  const openPos = normalized.indexOf(NOTES_OPEN);
-  if (openPos !== -1) {
-    const bodyStart = openPos + NOTES_OPEN.length;
+  const opener = NOTES_OPEN.exec(normalized);
+  if (opener) {
+    const bodyStart = opener.index + opener[0].length;
     const closePos = normalized.lastIndexOf(NOTES_CLOSE);
     if (closePos >= bodyStart) {
       draft.notes = normalized.slice(bodyStart, closePos);
@@ -79,7 +79,7 @@ export function parseBtcc(text: string): BtccDraft {
       // Unterminated block: take everything after the opener as notes.
       draft.notes = normalized.slice(bodyStart);
     }
-    lineSection = normalized.slice(0, openPos);
+    lineSection = normalized.slice(0, opener.index);
   }
 
   for (const line of lineSection.split("\n")) {
