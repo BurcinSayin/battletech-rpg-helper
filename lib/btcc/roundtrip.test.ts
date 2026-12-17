@@ -66,6 +66,20 @@ it("preserves character records when a serialized name ends in <notes>", () => {
   expect(parseBtcc(serialized)).toEqual(draft);
 });
 
+it("preserves signed skill and trait XP in desktop name=xp rows", () => {
+  const draft = emptyDraft();
+  draft.skills = [
+    { name: "Driving/Ground Vehicle", xp: 500 },
+    { name: "Art", xp: -30 },
+  ];
+  draft.traits = [
+    { name: "Fast Learner", xp: 200 },
+    { name: "Slow Learner", xp: -200 },
+  ];
+
+  expect(parseBtcc(serializeBtcc(draft))).toEqual(draft);
+});
+
 it("wizard-built character survives database storage and a byte-equal .btcc re-import", () => {
   const state = fullWizardState();
   const finished = reconcileWizardXp(state.draft, state.wizardXpRemaining);

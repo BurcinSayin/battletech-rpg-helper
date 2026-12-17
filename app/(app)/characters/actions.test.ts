@@ -198,6 +198,18 @@ function sentPayload(rpc: ReturnType<typeof vi.fn>): Record<string, unknown> {
   return rpc.mock.calls[0]?.[1]?.p_payload as Record<string, unknown>;
 }
 
+it.each(["skills", "traits"] as const)(
+  "rejects an unrepresentable name in %s without writing to the database",
+  async (section) => {
+    const db = updateClient();
+    const edited = values();
+    edited[section].push({ name: "One=Two", xp: 500 });
+
+    expect(await saveCharacter("c1", 1, edited)).toMatchObject({ ok: false });
+    expect(db.rpc).not.toHaveBeenCalled();
+  },
+);
+
 describe("saveCharacter — inventory preservation", () => {
   it("rejects invalid inventory shapes before database access", async () => {
     const db = updateClient();

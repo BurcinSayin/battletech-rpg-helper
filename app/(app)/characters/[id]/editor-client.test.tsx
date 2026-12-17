@@ -352,6 +352,32 @@ describe("CharacterEditor — skill levels", () => {
   });
 });
 
+it("keeps legacy skill and trait names intact until the player fixes the equals signs", async () => {
+  const draft = namedDraft("Stored Pilot");
+  draft.skills = [{ name: "One=Two", xp: 500 }];
+  draft.traits = [{ name: "Three=Four", xp: -200 }];
+  renderSnapshot({ draft });
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  const errors = await screen.findAllByText(/remove “=” from this name/i);
+  expect(errors).toHaveLength(2);
+  expect(saveCharacter).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByDisplayValue("One=Two"), {
+    target: { value: "One/Two" },
+  });
+  fireEvent.change(screen.getByDisplayValue("Three=Four"), {
+    target: { value: "Three/Four" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(saveCharacter).toHaveBeenCalledTimes(1));
+  expect(saveCharacter.mock.calls[0][2]).toMatchObject({
+    skills: [{ name: "One/Two", xp: 500 }],
+    traits: [{ name: "Three/Four", xp: -200 }],
+  });
+});
+
 type EditorProps = Parameters<typeof CharacterEditor>[0];
 
 function namedDraft(name: string) {

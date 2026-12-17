@@ -2,8 +2,8 @@ import type { CatalogWarnings } from "@/lib/characters";
 
 /**
  * Non-blocking notice for names not found in the static rules catalog. `.btcc`
- * names are version-drifted (backticks, plural "Interests", "MedTech"), so these
- * are kept verbatim for desktop round-trip — warned, never rejected.
+ * names are version-drifted (backticks, plural "Interests", "MedTech"); a
+ * catalog mismatch alone does not make a name invalid.
  */
 export function CatalogWarningBanner({ warnings }: { warnings: CatalogWarnings }) {
   const names = [...warnings.skills, ...warnings.traits];
@@ -15,7 +15,7 @@ export function CatalogWarningBanner({ warnings }: { warnings: CatalogWarnings }
         ⚠ {names.length} name{names.length === 1 ? "" : "s"} not in catalog
       </p>
       <p className="mt-1 text-hud-muted">
-        Kept as-is, not rejected. {names.join(", ")}
+        Names don’t need to be in the catalog to save. {names.join(", ")}
       </p>
     </div>
   );

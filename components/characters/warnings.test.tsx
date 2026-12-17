@@ -18,7 +18,7 @@ describe("CatalogWarningBanner", () => {
       <CatalogWarningBanner warnings={{ skills: ["MedTech"], traits: [] }} />,
     );
     expect(screen.getByText(/1 name not in catalog/)).toBeTruthy();
-    expect(screen.getByText(/Kept as-is, not rejected\. MedTech/)).toBeTruthy();
+    expect(screen.getByText(/MedTech/)).toBeTruthy();
   });
 
   it("pluralizes and joins multiple names across skills and traits", () => {

@@ -65,7 +65,15 @@ export const attributesSchema = z.object({
 });
 
 const rowSchema = z.object({
-  name: z.string().trim().min(1, "Name is required"),
+  // Desktop .btcc rows use the first "=" to separate the name from its XP.
+  name: z
+    .string()
+    .trim()
+    .min(1, "Name is required")
+    .refine((name) => !name.includes("="), {
+      message:
+        "Remove “=” from this name. BattleTech files use it to separate the name from XP.",
+    }),
   xp: intField,
 });
 
