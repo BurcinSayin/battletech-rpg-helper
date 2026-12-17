@@ -407,6 +407,103 @@ function renderSnapshot(overrides: Partial<EditorProps> = {}) {
   };
 }
 
+describe("CharacterEditor — numeric validation", () => {
+  function expectError(input: HTMLElement) {
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    const id = input.getAttribute("aria-describedby");
+    const error = document.getElementById(id ?? "");
+    expect(error?.textContent).toMatch(/\S/);
+    return error;
+  }
+
+  function expectCorrected(input: HTMLElement) {
+    expect(input.getAttribute("aria-invalid")).not.toBe("true");
+    expect(input.hasAttribute("aria-describedby")).toBe(false);
+  }
+
+  it("reveals invalid attributes and vitals from another tab without losing edits", async () => {
+    renderSnapshot();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    changeName("Edited Pilot");
+    const fields = [
+      ["STR", "-1", "0"],
+      ["Age", "", "28"],
+      ["Height (cm)", "180.5", "180"],
+      ["Weight (kg)", "-5", "70"],
+    ].map(([name, invalid, corrected]) => ({
+      input: screen.getByRole<HTMLInputElement>("spinbutton", { name }),
+      invalid,
+      corrected,
+    }));
+    for (const { input, invalid } of fields) {
+      fireEvent.change(input, { target: { value: invalid } });
+    }
+    openTab("Mech");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await screen.findByRole("tabpanel", { name: "Sheet" });
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-invalid")).toBe("true"),
+    );
+    expect(saveCharacter).not.toHaveBeenCalled();
+    expectName("Edited Pilot");
+    for (const { input, invalid } of fields) {
+      expect(input.value).toBe(invalid);
+      expectError(input);
+    }
+    for (const { input, corrected } of fields) {
+      fireEvent.change(input, { target: { value: corrected } });
+    }
+    await waitFor(() => fields.forEach(({ input }) => expectCorrected(input)));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saveCharacter).toHaveBeenCalledTimes(1));
+    expect(saveCharacter.mock.calls[0][2]).toMatchObject({
+      attributes: { STR: 0 },
+      scalars: { name: "Edited Pilot", age: 28, height: 180, weight: 70 },
+    });
+  });
+
+  it("links XP errors to the affected rows and accepts signed corrections", async () => {
+    const draft = namedDraft("Stored Pilot");
+    draft.skills = [
+      { name: "Art", xp: 30 },
+      { name: "Career/Soldier", xp: 80 },
+    ];
+    draft.traits = [{ name: "Slow Learner", xp: -200 }];
+    renderSnapshot({ draft });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const [art, soldier, learner] = screen.getAllByRole("spinbutton", {
+      name: "XP",
+    });
+    fireEvent.change(soldier, { target: { value: "" } });
+    fireEvent.change(learner, { target: { value: "-1.5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const skillError = await waitFor(() => expectError(soldier));
+    expect(saveCharacter).not.toHaveBeenCalled();
+    expectCorrected(art);
+    const traitError = expectError(learner);
+    expect(traitError).not.toBe(skillError);
+    fireEvent.change(soldier, { target: { value: "-10" } });
+    await waitFor(() => expectCorrected(soldier));
+    expect(skillError?.isConnected).toBe(false);
+    expectError(learner);
+    fireEvent.change(learner, { target: { value: "-250" } });
+    await waitFor(() => expectCorrected(learner));
+    expect(traitError?.isConnected).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saveCharacter).toHaveBeenCalledTimes(1));
+    expect(saveCharacter.mock.calls[0][2]).toMatchObject({
+      skills: [
+        { name: "Art", xp: 30 },
+        { name: "Career/Soldier", xp: -10 },
+      ],
+      traits: [{ name: "Slow Learner", xp: -250 }],
+    });
+  });
+});
+
 describe("CharacterEditor — trait XP and displayed levels", () => {
   function traitRow(name: string) {
     const panel = screen

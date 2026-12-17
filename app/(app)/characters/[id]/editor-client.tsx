@@ -10,7 +10,12 @@ import {
   useTransition,
   type KeyboardEvent,
 } from "react";
-import { Controller, useFieldArray, useForm } from "react-hook-form";
+import {
+  Controller,
+  useFieldArray,
+  useForm,
+  type FieldErrors,
+} from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -895,11 +900,15 @@ export function CharacterEditor({
                     key={key}
                     control={control}
                     name={`attributes.${key}`}
-                    render={({ field }) => (
+                    render={({ field, fieldState }) => (
                       <Stepper
                         label={key}
+                        name={field.name}
                         value={field.value}
                         onChange={field.onChange}
+                        onBlur={field.onBlur}
+                        ref={field.ref}
+                        error={fieldState.error?.message}
                       />
                     )}
                   />
@@ -928,7 +937,7 @@ export function CharacterEditor({
                 name="skills"
                 datalistId="skill-options"
                 options={skillOptions}
-                errors={errors.skills as unknown as RowError[] | undefined}
+                errors={errors.skills}
                 levels={liveDraft.skills.map((row) =>
                   skillLevel(row.xp, liveDraft.traits),
                 )}
@@ -954,34 +963,45 @@ export function CharacterEditor({
                 name="traits"
                 datalistId="trait-options"
                 options={traitOptions}
-                errors={errors.traits as unknown as RowError[] | undefined}
+                errors={errors.traits}
                 levels={traitLevels(liveDraft.traits)}
               />
             </Panel>
 
             <Panel title="Vitals">
               <div className="grid gap-3 sm:grid-cols-3">
-                <Labeled label="Age">
-                  <input
-                    type="number"
-                    className={hudInput}
-                    {...register("scalars.age", { valueAsNumber: true })}
-                  />
-                </Labeled>
-                <Labeled label="Height (cm)">
-                  <input
-                    type="number"
-                    className={hudInput}
-                    {...register("scalars.height", { valueAsNumber: true })}
-                  />
-                </Labeled>
-                <Labeled label="Weight (kg)">
-                  <input
-                    type="number"
-                    className={hudInput}
-                    {...register("scalars.weight", { valueAsNumber: true })}
-                  />
-                </Labeled>
+                {(
+                  [
+                    ["age", "Age"],
+                    ["height", "Height (cm)"],
+                    ["weight", "Weight (kg)"],
+                  ] as const
+                ).map(([key, label]) => {
+                  const error = errors.scalars?.[key];
+                  const errorId = `${baseId}-${key}-error`;
+                  return (
+                    <div key={key} className="space-y-1">
+                      <Labeled label={label}>
+                        <input
+                          type="number"
+                          aria-invalid={error ? true : undefined}
+                          aria-describedby={
+                            error?.message ? errorId : undefined
+                          }
+                          className={cn(hudInput, error && "border-hud-red/60")}
+                          {...register(`scalars.${key}`, {
+                            valueAsNumber: true,
+                          })}
+                        />
+                      </Labeled>
+                      {error?.message && (
+                        <p id={errorId} className="text-xs text-hud-red">
+                          {error.message}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
                 <Labeled label="Hair">
                   <input
                     className={hudInput}
@@ -1201,8 +1221,6 @@ function Labeled({
   );
 }
 
-type RowError = { name?: { message?: string } } | undefined;
-
 type RowListProps = {
   fields: { id: string }[];
   remove: (index: number) => void;
@@ -1210,7 +1228,7 @@ type RowListProps = {
   name: "skills" | "traits";
   datalistId: string;
   options: string[];
-  errors?: RowError[];
+  errors?: FieldErrors<CharacterFormValues>["skills" | "traits"];
   levels?: number[];
 };
 
@@ -1234,51 +1252,66 @@ function RowList({
           <option key={opt} value={opt} />
         ))}
       </datalist>
-      {fields.map((field, index) => (
-        <div key={field.id} className="flex flex-wrap items-center gap-2">
-          <input
-            list={datalistId}
-            placeholder="Name"
-            className={cn(hudInput, "min-w-0 flex-1 basis-32")}
-            {...register(`${name}.${index}.name`)}
-          />
-          <input
-            type="number"
-            aria-label="XP"
-            className={cn(hudInput, "w-24")}
-            {...register(`${name}.${index}.xp`, { valueAsNumber: true })}
-          />
-          {levels && (
-            <span
+      {fields.map((field, index) => {
+        const rowErrors = errors?.[index];
+        const xpErrorId = `${datalistId}-${field.id}-xp-error`;
+        return (
+          <div key={field.id} className="flex flex-wrap items-center gap-2">
+            <input
+              list={datalistId}
+              placeholder="Name"
+              className={cn(hudInput, "min-w-0 flex-1 basis-32")}
+              {...register(`${name}.${index}.name`)}
+            />
+            <input
+              type="number"
+              aria-label="XP"
+              aria-invalid={rowErrors?.xp ? true : undefined}
+              aria-describedby={rowErrors?.xp?.message ? xpErrorId : undefined}
               className={cn(
-                "whitespace-nowrap font-mono text-sm",
-                name === "skills" || levels[index] === 0
-                  ? "text-hud-muted"
-                  : levels[index] > 0
-                    ? "text-hud-green"
-                    : "text-hud-red",
+                hudInput,
+                "w-24",
+                rowErrors?.xp && "border-hud-red/60",
               )}
+              {...register(`${name}.${index}.xp`, { valueAsNumber: true })}
+            />
+            {levels && (
+              <span
+                className={cn(
+                  "whitespace-nowrap font-mono text-sm",
+                  name === "skills" || levels[index] === 0
+                    ? "text-hud-muted"
+                    : levels[index] > 0
+                      ? "text-hud-green"
+                      : "text-hud-red",
+                )}
+              >
+                {name === "skills"
+                  ? `Level ${levels[index]}`
+                  : `${levels[index] > 0 ? "+" : ""}${levels[index]} TP`}
+              </span>
+            )}
+            <button
+              type="button"
+              aria-label="Remove"
+              onClick={() => remove(index)}
+              className="h-9 w-9 shrink-0 rounded border border-hud-line text-hud-muted hover:border-hud-red hover:text-hud-red"
             >
-              {name === "skills"
-                ? `Level ${levels[index]}`
-                : `${levels[index] > 0 ? "+" : ""}${levels[index]} TP`}
-            </span>
-          )}
-          <button
-            type="button"
-            aria-label="Remove"
-            onClick={() => remove(index)}
-            className="h-9 w-9 shrink-0 rounded border border-hud-line text-hud-muted hover:border-hud-red hover:text-hud-red"
-          >
-            ✕
-          </button>
-          {errors?.[index]?.name?.message && (
-            <span className="text-xs text-hud-red">
-              {errors[index]?.name?.message}
-            </span>
-          )}
-        </div>
-      ))}
+              ✕
+            </button>
+            {rowErrors?.name?.message && (
+              <span className="text-xs text-hud-red">
+                {rowErrors.name.message}
+              </span>
+            )}
+            {rowErrors?.xp?.message && (
+              <p id={xpErrorId} className="basis-full text-xs text-hud-red">
+                {rowErrors.xp.message}
+              </p>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

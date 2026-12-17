@@ -1,4 +1,10 @@
-import type { ButtonHTMLAttributes, ReactNode, RefAttributes } from "react";
+import {
+  useId,
+  type ButtonHTMLAttributes,
+  type ComponentPropsWithRef,
+  type ReactNode,
+  type RefAttributes,
+} from "react";
 import { cn } from "@/lib/utils";
 
 /** Shared input styling for the dark HUD editor (mirrors auth's `fieldClass`). */
@@ -120,15 +126,24 @@ export function Stepper({
   onChange,
   step = 5,
   min = 0,
+  error,
+  ...inputProps
 }: {
   label: string;
   value: number;
   onChange: (next: number) => void;
   step?: number;
   min?: number;
-}) {
+  error?: string;
+} & Pick<ComponentPropsWithRef<"input">, "name" | "onBlur" | "ref">) {
+  const errorId = useId();
   return (
-    <div className="rounded-md border border-hud-line bg-hud-raised p-3">
+    <div
+      className={cn(
+        "rounded-md border bg-hud-raised p-3",
+        error ? "border-hud-red/60" : "border-hud-line",
+      )}
+    >
       <span className="font-mono text-xs uppercase tracking-widest text-hud-muted">
         {label}
       </span>
@@ -144,9 +159,12 @@ export function Stepper({
         <input
           type="number"
           aria-label={label}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           value={Number.isFinite(value) ? value : 0}
           onChange={(e) => onChange(Number(e.target.value))}
-          className="min-w-0 flex-1 bg-transparent text-center font-mono text-lg text-hud-text outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          className="min-w-0 flex-1 rounded-sm bg-transparent text-center font-mono text-lg text-hud-text outline-none [appearance:textfield] focus-visible:ring-1 focus-visible:ring-hud-amber/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          {...inputProps}
         />
         <button
           type="button"
@@ -157,6 +175,11 @@ export function Stepper({
           +
         </button>
       </div>
+      {error && (
+        <p id={errorId} className="mt-2 text-xs text-hud-red">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

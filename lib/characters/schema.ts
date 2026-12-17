@@ -18,8 +18,10 @@ import {
 } from "@/lib/rules/load";
 import { ATTRIBUTE_KEYS } from "./xp";
 
-const intField = z.coerce.number().int();
-const nonNegIntField = z.coerce.number().int().min(0);
+const intField = z.coerce
+  .number({ invalid_type_error: "Enter a number." })
+  .int("Enter a number without decimals.");
+const nonNegIntField = intField.min(0, "Enter 0 or more.");
 
 /** All 21 scalars; `name` is required, numeric fields coerce from form inputs. */
 export const scalarsSchema = z.object({
