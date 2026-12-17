@@ -14,12 +14,24 @@ import { PageContainer } from "@/components/layout/page-container";
 // compact read-only list of their campaigns. RLS also exposes characters from
 // campaigns the user GMs; the explicit owner filter keeps this list to "my
 // characters" — a GM sees members' characters on the campaign page instead.
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string | string[] }>;
+}) {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
+
+  const { error } = await searchParams;
+  const actionError =
+    error === "create"
+      ? "Could not create a character. Select Create blank character to try again."
+      : error === "delete"
+        ? "Could not delete the character. Try deleting it again."
+        : null;
 
   const { data: rows, error: charactersError } = await supabase
     .from("characters")
@@ -66,6 +78,15 @@ export default async function DashboardPage() {
             </Link>
           </div>
         </div>
+
+        {actionError && (
+          <p
+            role="alert"
+            className="mt-4 rounded-lg border border-hud-red/40 bg-hud-red/10 p-3 text-sm text-hud-red"
+          >
+            {actionError}
+          </p>
+        )}
 
         {charactersError ? (
           <DashboardLoadError section="characters" />

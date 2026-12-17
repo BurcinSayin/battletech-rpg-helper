@@ -242,9 +242,16 @@ export async function saveCharacter(
 /** Delete a character (RLS allows the owner or the campaign GM). */
 export async function deleteCharacter(id: string): Promise<void> {
   const supabase = await createClient();
-  const { error } = await supabase.from("characters").delete().eq("id", id);
-  if (error) {
-    console.error("[characters] delete failed:", error.code, error.message);
+  // RLS can filter out the target without returning a database error.
+  const { count, error } = await supabase
+    .from("characters")
+    .delete({ count: "exact" })
+    .eq("id", id);
+  if (error || count !== 1) {
+    if (error) {
+      console.error("[characters] delete failed:", error.code, error.message);
+    }
+    redirect("/dashboard?error=delete");
   }
   revalidatePath("/dashboard");
   redirect("/dashboard");

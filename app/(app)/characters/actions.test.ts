@@ -23,6 +23,7 @@ vi.mock("next/cache", () => ({ revalidatePath }));
 import {
   createCharacter,
   createWizardCharacter,
+  deleteCharacter,
   importCharacter,
   saveCharacter,
 } from "./actions";
@@ -133,11 +134,25 @@ describe("character creation", () => {
     }
   });
 
+  it("reports a failed blank insert without exposing the database error", async () => {
+    client({ id: "owner" }, { code: "42501", message: "private detail" });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(createCharacter()).rejects.toMatchObject({
+        path: "/dashboard?error=create",
+      });
+      expect(revalidatePath).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("preserves blank creation and import through the shared insert path", async () => {
     const db = client();
     await expect(createCharacter()).rejects.toMatchObject({
       path: "/characters/new-id",
     });
+    expect(revalidatePath).toHaveBeenCalledWith("/dashboard");
     expect(db.insert).toHaveBeenLastCalledWith(
       expect.objectContaining({
         name: "New Character",
@@ -151,6 +166,43 @@ describe("character creation", () => {
     ).rejects.toMatchObject({ path: "/characters/new-id" });
     const inserted = db.insert.mock.calls[1]?.[0] as unknown as CharacterRow;
     expect(rowToDraft(inserted).scalars.gmxpmod).toBe(-123);
+  });
+});
+
+describe("deleteCharacter", () => {
+  function deleteClient(result: { count: number | null; error: object | null }) {
+    const eq = vi.fn().mockResolvedValue(result);
+    const remove = vi.fn(() => ({ eq }));
+    const from = vi.fn(() => ({ delete: remove }));
+    createClient.mockResolvedValue({ from });
+    return { from, remove, eq };
+  }
+
+  it.each([
+    { count: null, error: { code: "42501", message: "private detail" } },
+    { count: 0, error: null },
+  ])("reports an unsuccessful delete ($count rows)", async (result) => {
+    deleteClient(result);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(deleteCharacter("c1")).rejects.toMatchObject({
+        path: "/dashboard?error=delete",
+      });
+      expect(revalidatePath).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("revalidates and returns to the dashboard after deleting the selected character", async () => {
+    const db = deleteClient({ count: 1, error: null });
+    await expect(deleteCharacter("c1")).rejects.toMatchObject({
+      path: "/dashboard",
+    });
+    expect(db.from).toHaveBeenCalledWith("characters");
+    expect(db.remove).toHaveBeenCalledWith({ count: "exact" });
+    expect(db.eq).toHaveBeenCalledWith("id", "c1");
+    expect(revalidatePath).toHaveBeenCalledWith("/dashboard");
   });
 });
 
