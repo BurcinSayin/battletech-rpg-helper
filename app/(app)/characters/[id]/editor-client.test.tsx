@@ -610,6 +610,115 @@ function deferredSave() {
   return { promise, resolve };
 }
 
+describe("CharacterEditor — pending Sheet saves", () => {
+  const submittedName = "Submitted Pilot";
+  const submittedNotes = "Keep the spare parts with the crew.";
+
+  function notes() {
+    return within(
+      screen.getByRole("heading", { name: "// Notes" }).closest("section")!,
+    ).getByRole<HTMLTextAreaElement>("textbox");
+  }
+
+  function skillXp() {
+    const row = screen.getByDisplayValue("Art").parentElement!;
+    return within(row).getByRole<HTMLInputElement>("spinbutton", {
+      name: "XP",
+    });
+  }
+
+  function expectSheetDisabled(disabled: boolean) {
+    const sheet = within(screen.getByRole("tabpanel", { name: "Sheet" }));
+    const controls = [
+      ...sheet.getAllByRole("textbox"),
+      ...sheet.getAllByRole("combobox"),
+      ...sheet.getAllByRole("spinbutton"),
+      ...sheet.getAllByRole("button", { name: /^(Increase|Decrease) / }),
+      sheet.getByRole("button", { name: "+ Add skill" }),
+      sheet.getByRole("button", { name: "+ Add trait" }),
+      ...sheet.getAllByRole("button", { name: "Remove" }),
+    ];
+    // Check effective disabling, including inheritance from a fieldset.
+    for (const control of controls) {
+      expect(control.matches(":disabled"), control.outerHTML).toBe(disabled);
+    }
+  }
+
+  async function submitSheet() {
+    const save = deferredSave();
+    saveCharacter.mockReturnValueOnce(save.promise);
+    const draft = namedDraft("Stored Pilot");
+    draft.skills = [{ name: "Art", xp: 30 }];
+    draft.traits = [{ name: "Toughness", xp: 300 }];
+    const editor = renderSnapshot({ draft });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    changeName(submittedName);
+    fireEvent.change(notes(), { target: { value: submittedNotes } });
+    fireEvent.change(skillXp(), { target: { value: "80" } });
+    selectCampaign(CAMP_B.id);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("button", { name: "Saving…" });
+    return { save, editor, draft };
+  }
+
+  function expectSubmittedSheet() {
+    expectName(submittedName);
+    expect(notes().value).toBe(submittedNotes);
+    expect(skillXp().value).toBe("80");
+    expectCampaign(CAMP_B.id);
+  }
+
+  it("locks Sheet mutations until a successful save adopts the saved snapshot", async () => {
+    const { save, editor, draft } = await submitSheet();
+    expectSheetDisabled(true);
+
+    const savedDraft = {
+      ...draft,
+      scalars: { ...draft.scalars, name: submittedName },
+      notes: submittedNotes,
+      skills: [{ name: "Art", xp: 80 }],
+    };
+    expect(saveCharacter).toHaveBeenCalledWith(
+      "c1",
+      1,
+      expect.objectContaining({
+        scalars: expect.objectContaining({ name: submittedName }),
+        notes: savedDraft.notes,
+        skills: savedDraft.skills,
+        traits: savedDraft.traits,
+      }),
+      { id: CAMP_B.id },
+    );
+    await act(async () => {
+      save.resolve({ ok: true, version: 2 });
+      await save.promise;
+    });
+    editor.receive(2, submittedName, {
+      draft: savedDraft,
+      campaignId: CAMP_B.id,
+    });
+    expect(screen.getByRole("heading", { name: submittedName })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expectSubmittedSheet();
+  });
+
+  it("unlocks Sheet mutations without losing the draft after a failed save", async () => {
+    const { save } = await submitSheet();
+    expectSheetDisabled(true);
+    await act(async () => {
+      save.resolve({ ok: false, kind: "error", message: "Save failed" });
+      await save.promise;
+    });
+
+    expect(screen.getByText("Save failed")).toBeTruthy();
+    expectSubmittedSheet();
+    expectSheetDisabled(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Add skill" }));
+    expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(3);
+  });
+});
+
 describe("CharacterEditor — edit snapshots", () => {
   it("preserves local fields, campaign and save version when newer props arrive, including after conflict Keep editing", async () => {
     saveCharacter.mockResolvedValue({ ok: false, kind: "conflict" });

@@ -814,7 +814,10 @@ export function CharacterEditor({
         <div className="mb-4">
           <CombatLoadout value={liveDraft} onOpenEquipment={openEquipment} />
         </div>
-        <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+        <fieldset
+          disabled={isPending}
+          className="grid min-w-0 gap-4 lg:grid-cols-2 lg:items-start"
+        >
           <div className="flex flex-col gap-4">
             <Panel title="Experience">
               <dl className="flex items-baseline justify-between font-mono text-sm">
@@ -1002,7 +1005,7 @@ export function CharacterEditor({
               />
             </Panel>
           </div>
-        </div>
+        </fieldset>
       </div>
 
       <div
