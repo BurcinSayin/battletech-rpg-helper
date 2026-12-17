@@ -96,7 +96,7 @@ describe("PersonalStatus", () => {
     expect(labels()).toEqual(["Prone"]);
   });
 
-  it("accepts a 64-code-point 12th condition, then refuses the 13th", () => {
+  it("accepts a 64-code-point 12th condition and allows retry after removing one", () => {
     const existing = Array.from({ length: 11 }, (_, i) => `Condition ${i + 1}`);
     const astral = "💥".repeat(64);
     mount({ conditions: existing });
@@ -107,6 +107,27 @@ describe("PersonalStatus", () => {
     expect(screen.getByRole("alert").textContent).toContain("limit is 12");
     expect(input().value).toBe("  One too many  ");
     expect(labels()).toEqual([...existing, astral]);
+
+    fireEvent.click(button("Remove Condition 1 (condition 1)"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(input().getAttribute("aria-invalid")).toBe("false");
+    expect(input().hasAttribute("aria-describedby")).toBe(false);
+    expect(input().value).toBe("  One too many  ");
+
+    fireEvent.click(button("Add"));
+    expect(labels()).toEqual([...existing.slice(1), astral, "One too many"]);
+    expect(input().value).toBe("");
+  });
+
+  it("keeps a label validation error when a condition is removed", () => {
+    mount({ conditions: ["Prone"] });
+    addLabel("   ");
+
+    fireEvent.click(button("Remove Prone (condition 1)"));
+
+    expect(screen.getByRole("alert").textContent).toContain("nonblank");
+    expect(input().value).toBe("   ");
+    expect(labels()).toEqual([]);
   });
 
   it("removes only the selected duplicate", () => {

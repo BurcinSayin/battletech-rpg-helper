@@ -5,6 +5,13 @@ import {
 } from "@/lib/characters/personal-combat";
 import { HudButton, Panel, StepButtons, hudInput } from "./ui";
 
+const conditionLimit = 12;
+const conditionErrors = {
+  limit: `Remove a condition before adding another. The limit is ${conditionLimit}.`,
+  label:
+    "Enter a nonblank, single-line condition with at most 64 characters and no control characters.",
+};
+
 export function PersonalStatus({
   value,
   onChange,
@@ -20,7 +27,14 @@ export function PersonalStatus({
 }) {
   const inputId = useId();
   const errorId = `${inputId}-error`;
-  const [error, setError] = useState<string | null>(null);
+  const [addError, setAddError] = useState<keyof typeof conditionErrors | null>(
+    null,
+  );
+  const atConditionLimit = value.conditions.length >= conditionLimit;
+  const error =
+    addError && (addError !== "limit" || atConditionLimit)
+      ? conditionErrors[addError]
+      : null;
 
   function step(delta: -1 | 1): void {
     const damage = value.damage + delta;
@@ -39,16 +53,12 @@ export function PersonalStatus({
     const label = input.slice(start, end);
     const next = { ...value, conditions: [...value.conditions, label] };
     if (!personalCombatSchema.safeParse(next).success) {
-      setError(
-        next.conditions.length > 12
-          ? "Remove a condition before adding another. The limit is 12."
-          : "Enter a nonblank, single-line condition with at most 64 characters and no control characters.",
-      );
+      setAddError(atConditionLimit ? "limit" : "label");
       return;
     }
     onChange(next);
     onInputChange("");
-    setError(null);
+    setAddError(null);
   }
 
   return (
@@ -118,7 +128,7 @@ export function PersonalStatus({
             onChange={(event) => {
               if (disabled) return;
               onInputChange(event.target.value);
-              setError(null);
+              setAddError(null);
             }}
           />
           <HudButton type="submit" disabled={disabled} className="min-h-11">
