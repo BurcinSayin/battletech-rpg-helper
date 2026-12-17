@@ -21,7 +21,7 @@ export default async function DashboardPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const { data: rows } = await supabase
+  const { data: rows, error: charactersError } = await supabase
     .from("characters")
     .select("*")
     .eq("owner_id", user.id)
@@ -29,7 +29,7 @@ export default async function DashboardPage() {
   const characters = rows ?? [];
 
   // Same shape as the /campaigns index; RLS gates both sides of the embed.
-  const { data: memberRows } = await supabase
+  const { data: memberRows, error: campaignsError } = await supabase
     .from("campaign_members")
     .select("role, campaigns(id, name)")
     .eq("user_id", user.id);
@@ -67,7 +67,9 @@ export default async function DashboardPage() {
           </div>
         </div>
 
-        {characters.length === 0 ? (
+        {charactersError ? (
+          <DashboardLoadError section="characters" />
+        ) : characters.length === 0 ? (
           <div className="mt-6 rounded-lg border border-dashed border-hud-line p-8 text-center">
             <p className="text-hud-text">No characters yet.</p>
             <p className="mt-1 text-sm text-hud-muted">
@@ -124,7 +126,9 @@ export default async function DashboardPage() {
           </Link>
         </div>
 
-        {campaigns.length === 0 ? (
+        {campaignsError ? (
+          <DashboardLoadError section="campaigns" />
+        ) : campaigns.length === 0 ? (
           <p className="mt-3 text-sm text-hud-muted">
             Not in any campaigns yet.
           </p>
@@ -147,5 +151,26 @@ export default async function DashboardPage() {
         )}
       </div>
     </PageContainer>
+  );
+}
+
+function DashboardLoadError({ section }: { section: "characters" | "campaigns" }) {
+  const messageId = `${section}-load-error`;
+
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hud-red/40 bg-hud-red/10 p-3">
+      <p id={messageId} role="alert" className="text-sm text-hud-red">
+        Could not load your {section}.
+      </p>
+      <form action="/dashboard" method="get">
+        <HudButton
+          type="submit"
+          aria-describedby={messageId}
+          className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hud-amber"
+        >
+          Retry
+        </HudButton>
+      </form>
+    </div>
   );
 }
