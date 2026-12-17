@@ -57,13 +57,17 @@ describe("PersonalStatus", () => {
 
   it("adds from form submission, trims only ASCII spaces, and preserves order", () => {
     mount({ conditions: ["Already there"] });
-    typeLabel("  Prone  ");
+    typeLabel("  Knocked  down  ");
     expect(labels()).toEqual(["Already there"]);
     const submit = fireEvent.submit(input().form!);
     expect(submit).toBe(false);
     expect(input().value).toBe("");
     addLabel(" \u00a0Shaken\u2003 ");
-    expect(labels()).toEqual(["Already there", "Prone", "\u00a0Shaken\u2003"]);
+    expect(labels()).toEqual([
+      "Already there",
+      "Knocked  down",
+      "\u00a0Shaken\u2003",
+    ]);
   });
 
   it.each(["", "   ", "\u00a0\u2003", "In\tvalid", "💥".repeat(65)])(
@@ -82,6 +86,15 @@ describe("PersonalStatus", () => {
       expect(labels()).toEqual(["Prone", "Shaken"]);
     },
   );
+
+  it("rejects a long run of internal spaces without changing staged conditions", () => {
+    mount({ conditions: ["Prone"] });
+    const raw = `a${" ".repeat(40_000)}b`;
+    addLabel(raw);
+    expect(screen.getByRole("alert").textContent).toMatch(/at most 64/);
+    expect(input().value).toBe(raw);
+    expect(labels()).toEqual(["Prone"]);
+  });
 
   it("accepts a 64-code-point 12th condition, then refuses the 13th", () => {
     const existing = Array.from({ length: 11 }, (_, i) => `Condition ${i + 1}`);

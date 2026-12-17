@@ -31,7 +31,12 @@ export function PersonalStatus({
 
   function addCondition(): void {
     if (disabled) return;
-    const label = input.replace(/^ +| +$/g, "");
+    // Scan only the edges so long runs of internal spaces don't slow trimming.
+    let start = 0;
+    let end = input.length;
+    while (start < end && input[start] === " ") start++;
+    while (end > start && input[end - 1] === " ") end--;
+    const label = input.slice(start, end);
     const next = { ...value, conditions: [...value.conditions, label] };
     if (!personalCombatSchema.safeParse(next).success) {
       setError(
