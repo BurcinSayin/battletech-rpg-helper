@@ -459,8 +459,7 @@ describe("CharacterSheet", () => {
       equipLoc: { Torso: "Worn jacket", Arms: "Worn jacket" },
     };
     const before = serializeBtcc(draft);
-    const onOpenEquipment = vi.fn();
-    render(<CharacterSheet draft={draft} xp={xp} warnings={noWarnings} onOpenEquipment={onOpenEquipment} />);
+    render(<CharacterSheet draft={draft} xp={xp} warnings={noWarnings} showCombatLoadout />);
     const panel = within(screen.getByRole("heading", { name: "// Combat loadout" }).closest("section")!);
     expect(panel.getByText("1. Ready pistol")).toBeTruthy();
     expect(panel.getByText("2. Ready pistol")).toBeTruthy();
@@ -469,8 +468,6 @@ describe("CharacterSheet", () => {
     expect(panel.getByText("BAR (M/B/E/X): 1/5/1/3")).toBeTruthy();
     expect(panel.queryByText("Carried rifle")).toBeNull();
     expect(panel.queryByText("Spare armor")).toBeNull();
-    fireEvent.click(panel.getByRole("button", { name: "View equipment" }));
-    expect(onOpenEquipment).toHaveBeenCalledTimes(1);
     expect(panel.queryByRole("button", { name: "Unready" })).toBeNull();
     expect(panel.queryByRole("button", { name: "Take off" })).toBeNull();
     expect(serializeBtcc(draft)).toBe(before);
@@ -491,7 +488,7 @@ describe("CharacterSheet", () => {
       equipLoc: { Full: "Duplicate armor", Torso: "Missing armor", Alien: "Missing armor" },
     };
     const before = serializeBtcc(draft);
-    render(<CharacterSheet draft={draft} xp={xp} warnings={noWarnings} actions={<span>Import preview</span>} />);
+    render(<CharacterSheet draft={draft} xp={xp} warnings={noWarnings} showCombatLoadout actions={<span>Import preview</span>} />);
     const panel = within(screen.getByRole("heading", { name: "// Combat loadout" }).closest("section")!);
     expect(panel.getAllByText(/Missing inventory item/)).toHaveLength(2);
     expect(panel.getAllByText(/Ambiguous reference/)).toHaveLength(2);
@@ -509,7 +506,7 @@ describe("CharacterSheet", () => {
   });
 
   it("distinguishes empty weapon and armor loadouts", () => {
-    render(<CharacterSheet draft={emptyDraft()} xp={xp} warnings={noWarnings} />);
+    render(<CharacterSheet draft={emptyDraft()} xp={xp} warnings={noWarnings} showCombatLoadout />);
     expect(screen.getByText("No readied weapons.")).toBeTruthy();
     expect(screen.getByText("No worn armor.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "View equipment" })).toBeNull();

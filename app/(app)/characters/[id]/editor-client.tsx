@@ -735,7 +735,6 @@ export function CharacterEditor({
             draft={snapshot.draft}
             xp={xp}
             warnings={warnings}
-            onOpenEquipment={openEquipment}
             // The header action lives in the tab bar so Edit stays reachable on
             // the Mech tab; an empty fragment suppresses the sheet's own button.
             actions={<></>}

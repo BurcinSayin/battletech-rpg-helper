@@ -114,6 +114,7 @@ export function ImportClient() {
             draft={parsed.draft}
             xp={computeXp(parsed.draft)}
             warnings={{ skills: [], traits: [] }}
+            showCombatLoadout
             actions={
               <div className="flex items-center gap-2">
                 <HudButton variant="ghost" onClick={onCancel} disabled={isPending}>

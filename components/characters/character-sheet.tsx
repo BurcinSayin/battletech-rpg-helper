@@ -33,14 +33,14 @@ export function CharacterSheet({
   warnings,
   onEdit,
   actions,
-  onOpenEquipment,
+  showCombatLoadout = false,
 }: {
   draft: BtccDraft;
   xp: XpSummary;
   warnings: CatalogWarnings;
   onEdit?: () => void;
   actions?: ReactNode;
-  onOpenEquipment?: () => void;
+  showCombatLoadout?: boolean;
 }) {
   const { scalars } = draft;
   const [showAllSkills, setShowAllSkills] = useState(false);
@@ -77,7 +77,7 @@ export function CharacterSheet({
 
       <CatalogWarningBanner warnings={warnings} />
 
-      <CombatLoadout value={draft} onOpenEquipment={onOpenEquipment} />
+      {showCombatLoadout && <CombatLoadout value={draft} />}
 
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
         <div className="flex flex-col gap-4">

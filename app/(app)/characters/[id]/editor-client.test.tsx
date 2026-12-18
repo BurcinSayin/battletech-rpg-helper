@@ -1960,6 +1960,7 @@ describe("CharacterEditor — On Foot Play", () => {
       Head: "Worn helmet",
     };
     const editor = renderSnapshot({ draft });
+    expect(screen.queryByRole("heading", { name: /Combat loadout/i })).toBeNull();
     openTab("Equipment");
     fireEvent.click(screen.getByRole("button", { name: "Enter Play" }));
 
