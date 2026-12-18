@@ -146,6 +146,8 @@ Choose **Enter Play** from any character tab to see a read-only **On Foot** load
 
    Fill in `BT_CHARGEN_SUPABASE_URL` with your Supabase project's URL and `NEXT_PUBLIC_BT_CHARGEN_SUPABASE_ANON_KEY` with the public anon key from that same project.
 
+   Using local Supabase? [Check the local ports and upgrade an existing setup](#local-supabase-ports-and-upgrades) before starting Next.js or running database tests.
+
    `next.config.ts` exposes the non-secret `BT_CHARGEN_SUPABASE_URL` to the browser at build time despite its lack of a `NEXT_PUBLIC_` prefix. The anon key is also public by design; Row Level Security (RLS) protects data. After changing these values, restart the development server and rebuild deployed bundles.
 
    `BT_CHARGEN_SUPABASE_SERVICE_ROLE_KEY` is an optional server-only secret. Ordinary app development does not require it; leave it blank. Never prefix it with `NEXT_PUBLIC_` or add it to Next's `env` mapping.
@@ -165,6 +167,32 @@ Choose **Enter Play** from any character tab to see a read-only **On Foot** load
    ```bash
    npm run dev
    ```
+
+### Local Supabase ports and upgrades
+
+This project intentionally uses `553xx` ports so it can run alongside other local
+Supabase projects. If you previously used `543xx`, the old ports may now belong
+to another project. Hosted Supabase settings are unaffected.
+
+| Service | Previous port | Current port |
+| --- | --- | --- |
+| API | `54321` | `55321` |
+| Direct PostgreSQL | `54322` | `55322` |
+| Studio | `54323` | `55323` |
+
+1. From the repository root, run `npx supabase status -o env` privately. Compare
+   `API_URL` and `DB_URL` with the `[api]` and `[db]` ports in this project's
+   `supabase/config.toml`. The output contains credentials; don't share or commit it.
+2. If the stack is stopped, run `npx supabase start`. If it's still using the old
+   ports, run `npx supabase stop` **from this repository only**, then `npx supabase start`.
+   Recheck the endpoints before continuing. Avoid `npm run supabase:start` because
+   it stops all local Supabase projects.
+3. In `.env.local`, set `BT_CHARGEN_SUPABASE_URL` to the verified `API_URL`
+   (normally `http://127.0.0.1:55321`). Restart Next.js with `npm run dev`.
+4. In the shell or private environment used for database tests, set
+   `SUPABASE_TEST_DB_URL` to the full `DB_URL` from the same stack. Use the
+   **direct loopback PostgreSQL connection** on port `55322`, not the API or
+   pooler. The concurrency tests write fixtures, so verify the target first.
 
 ---
 
